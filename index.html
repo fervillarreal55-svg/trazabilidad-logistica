@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Sistema Web de Trazabilidad Logística</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    :root {
+      --bg-main: #0f172a;
+      --card-bg: #1e293b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --border: #334155;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      background-color: var(--bg-main);
+      color: var(--text);
+    }
+
+    header {
+      background: #020617;
+      padding: 20px;
+      text-align: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 20px auto;
+      padding: 0 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+    }
+
+    .card-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    input, select, textarea {
+      background-color: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 15px;
+    }
+
+    button {
+      background-color: var(--accent);
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    button:hover { background-color: var(--accent-hover); }
+    .btn-secondary { background-color: #475569; }
+    .btn-secondary:hover { background-color: #334155; }
+    .btn-success { background-color: #16a34a; }
+    .btn-success:hover { background-color: #15803d; }
+
+    #map {
+      height: 400px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    #reader, #readerProducto {
+      width: 100%;
+      max-width: 360px;
+      margin: 15px auto;
+      display: none;
+      background: #000;
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 12px;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    th { background-color: #020617; color: var(--accent); }
+
+    .preview-box {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 15px;
+      text-align: center;
+      margin-top: 15px;
+      background: #0f172a;
+    }
+
+    #status {
+      padding: 12px;
+      border-radius: 6px;
+      display: none;
+      font-weight: 600;
+      text-align: center;
+    }
+    .status-ok { background: #166534; color: #dcfce7; }
+    .status-err { background: #991b1b; color: #fee2e2; }
+  </style>
+</head>
+<body>
+
+<header>
+  Plataforma Logística de Trazabilidad
+</header>
+
+<div class="container">
+
+  <div id="status"></div>
+
+  <div class="card">
+    <div class="card-title">1. Registro de Productos</div>
+    <form id="prodForm">
+      <div class="grid">
+        <div class="field">
+          <label>Nombre del Producto</label>
+          <input type="text" id="pNombre" placeholder="Ej. Lote Papa Superchola" required>
+        </div>
+        <div class="field">
+          <label>Categoría</label>
+          <select id="pCat">
+            <option value="Agrícola">Agrícola</option>
+            <option value="Tecnología">Tecnología</option>
+            <option value="Alimentos">Alimentos</option>
+            <option value="Mecánica">Mecánica</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Lote</label>
+          <input type="text" id="pLote" placeholder="L-2026-01">
+        </div>
+        <div class="field">
+          <label>Stock Inicial</label>
+          <input type="number" id="pStock" min="0" value="100">
+        </div>
+        <div class="field">
+          <label>Código de Barras</label>
+          <input type="text" id="pBarras" placeholder="786100000000">
+        </div>
+        <div class="field">
+          <label>Código QR</label>
+          <input type="text" id="pQR" placeholder="QR-PROD-001">
+        </div>
+        <div class="field">
+          <label>Código RFID</label>
+          <input type="text" id="pRFID" placeholder="RFID-TAG-001">
+        </div>
+      </div>
+
+      <div class="preview-box">
+        <label>Generador y Captura de Códigos</label>
+        <div class="btn-group" style="justify-content: center;">
+          <select id="genTipo" style="width: auto;">
+            <option value="BARRAS">Código de Barras</option>
+            <option value="QR">Código QR</option>
+          </select>
+          <button type="button" class="btn-secondary" onclick="generarVistaPrevia()">Generar Código</button>
+          <button type="button" class="btn-secondary" onclick="abrirCamaraProd()">Escanear Cámara</button>
+          <button type="button" class="btn-secondary" onclick="cerrarCamaraProd()">Cerrar Cámara</button>
+        </div>
+
+        <div id="readerProducto"></div>
+        <div style="margin-top: 10px; background: white; padding: 10px; border-radius: 6px; display: inline-block;">
+          <svg id="barcodeCanvas" style="display:none;"></svg>
+          <canvas id="qrCanvas" style="display:none;"></canvas>
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button type="submit" class="btn-success">Guardar Producto en Sheets</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">2. Captura y Eventos de Trazabilidad (Con GPS)</div>
+    <div class="btn-group">
+      <button type="button" onclick="abrirCamaraLectura()">Escanear Código con Cámara</button>
+      <button type="button" class="btn-secondary" onclick="cerrarCamaraLectura()">Detener Cámara</button>
+    </div>
+    
+    <div id="reader"></div>
+
+    <form id="evtForm" style="margin-top: 15px;">
+      <div class="grid">
+        <div class="field">
+          <label>ID Producto</label>
+          <input type="text" id="eIdProd" placeholder="PROD-1" required>
+        </div>
+        <div class="field">
+          <label>Tipo Identificación</label>
+          <select id="eTipo">
+            <option value="ID">ID Interno</option>
+            <option value="BARRAS">Código Barras</option>
+            <option value="QR">Código QR</option>
+            <option value="RFID">RFID</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Código Leído</label>
+          <input type="text" id="eCodigo" placeholder="Código escaneado">
+        </div>
+        <div class="field">
+          <label>Evento Logístico</label>
+          <select id="eNombre">
+            <option value="Recepcion">Recepción</option>
+            <option value="Almacenamiento">Almacenamiento</option>
+            <option value="Despacho">Despacho</option>
+            <option value="En Transito">En Tránsito</option>
+            <option value="Entregado">Entregado</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Cantidad Afectada</label>
+          <input type="number" id="eCantidad" value="10" min="1">
+        </div>
+        <div class="field">
+          <label>Ubicación / Nodo</label>
+          <input type="text" id="eUbicacion" placeholder="Centro de Distribución">
+        </div>
+        <div class="field">
+          <label>Actor Responsable</label>
+          <input type="text" id="eActor" placeholder="Operador / Conductor">
+        </div>
+      </div>
+      <div class="field" style="margin-top: 10px;">
+        <label>Observaciones</label>
+        <textarea id="eObs" rows="2"></textarea>
+      </div>
+
+      <div class="btn-group">
+        <button type="submit" class="btn-success">Registrar Evento en Tiempo Real</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">3. Mapa de Geolocalización y Rutas</div>
+    <div class="field" style="margin-bottom: 15px; max-width: 300px;">
+      <label>Filtrar Traza por Producto</label>
+      <select id="mapFilter" onchange="renderRutaMapa(this.value)">
+        <option value="">-- Ver Todos los Eventos --</option>
+      </select>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Inventario de Productos Registrados</div>
+    <div style="overflow-x: auto;">
+      <table id="tblProd">
+        <thead>
+          <tr>
+            <th>ID</th><th>Nombre</th><th>Categoría</th><th>Lote</th><th>Stock</th><th>Barras</th><th>QR</th><th>RFID</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Historial Completo de Trazabilidad</div>
+    <div style="overflow-x: auto;">
+      <table id="tblEvt">
+        <thead>
+          <tr>
+            <th>Fecha</th><th>ID Producto</th><th>Evento</th><th>Cant.</th><th>Ubicación</th><th>Actor</th><th>Latitud</th><th>Longitud</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // PEGA TU URL DE GOOGLE APPS SCRIPT AQUÍ:
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwkU-C7caGaoIisuf4lhc-dR-6qu_YPjDHxdL0GZ_fmD7qWy3ZvqK_BnDDDo4t69mQ3/exec";
+
+  let map, capasMap = [], camProd = null, camLect = null;
+  let productosGlobal = [], eventosGlobal = [];
+
+  window.onload = function() {
+    initMapa();
+    fetchDatos();
+  };
+
+  function msgStatus(texto, tipo) {
+    const box = document.getElementById("status");
+    box.innerText = texto;
+    box.className = "status-" + tipo;
+    box.style.display = "block";
+    setTimeout(() => { box.style.display = "none"; }, 4000);
+  }
+
+  function initMapa() {
+    map = L.map('map').setView([0.655, -77.718], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+  }
+
+  function generarVistaPrevia() {
+    const tipo = document.getElementById("genTipo").value;
+    const valBar = document.getElementById("pBarras").value || "7861000001";
+    const valQR = document.getElementById("pQR").value || document.getElementById("pNombre").value || "PROD-1";
+
+    const svg = document.getElementById("barcodeCanvas");
+    const qr = document.getElementById("qrCanvas");
+    svg.style.display = "none";
+    qr.style.display = "none";
+
+    if (tipo === "BARRAS") {
+      svg.style.display = "inline-block";
+      JsBarcode("#barcodeCanvas", valBar, { format: "CODE128", width: 2, height: 50 });
+      document.getElementById("pBarras").value = valBar;
+    } else {
+      qr.style.display = "inline-block";
+      QRCode.toCanvas(qr, valQR, { width: 140 });
+      document.getElementById("pQR").value = valQR;
+    }
+  }
+
+  function abrirCamaraProd() {
+    document.getElementById("readerProducto").style.display = "block";
+    camProd = new Html5Qrcode("readerProducto");
+    camProd.start({ facingMode: "environment" }, { fps: 10, qrbox: 200 }, txt => {
+      document.getElementById("pBarras").value = txt;
+      document.getElementById("pQR").value = txt;
+      msgStatus("Código capturado con éxito", "ok");
+      cerrarCamaraProd();
+    });
+  }
+
+  function cerrarCamaraProd() {
+    if (camProd) camProd.stop().then(() => document.getElementById("readerProducto").style.display = "none");
+  }
+
+  function abrirCamaraLectura() {
+    document.getElementById("reader").style.display = "block";
+    camLect = new Html5Qrcode("reader");
+    camLect.start({ facingMode: "environment" }, { fps: 10, qrbox: 200 }, txt => {
+      document.getElementById("eCodigo").value = txt;
+      msgStatus("Código escaneado: " + txt, "ok");
+      cerrarCamaraLectura();
+    });
+  }
+
+  function cerrarCamaraLectura() {
+    if (camLect) camLect.stop().then(() => document.getElementById("reader").style.display = "none");
+  }
+
+  document.getElementById("prodForm").onsubmit = function(e) {
+    e.preventDefault();
+    const payload = {
+      action: "crearProducto",
+      nombreProducto: document.getElementById("pNombre").value,
+      categoria: document.getElementById("pCat").value,
+      lote: document.getElementById("pLote").value,
+      stockInicial: document.getElementById("pStock").value,
+      codigoBarras: document.getElementById("pBarras").value,
+      codigoQR: document.getElementById("pQR").value,
+      codigoRFID: document.getElementById("pRFID").value
+    };
+
+    msgStatus("Guardando producto...", "ok");
+    fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) })
+      .then(() => {
+        msgStatus("Producto registrado con éxito", "ok");
+        document.getElementById("prodForm").reset();
+        setTimeout(fetchDatos, 1200);
+      });
+  };
+
+  document.getElementById("evtForm").onsubmit = async function(e) {
+    e.preventDefault();
+    const payload = {
+      action: "registrarEvento",
+      idProducto: document.getElementById("eIdProd").value,
+      tipoIdentificacion: document.getElementById("eTipo").value,
+      codigoLeido: document.getElementById("eCodigo").value,
+      evento: document.getElementById("eNombre").value,
+      cantidadAfectada: document.getElementById("eCantidad").value,
+      ubicacion: document.getElementById("eUbicacion").value,
+      actor: document.getElementById("eActor").value,
+      observacion: document.getElementById("eObs").value
+    };
+
+    if (navigator.geolocation) {
+      try {
+        const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 5000 }));
+        payload.latitud = pos.coords.latitude;
+        payload.longitud = pos.coords.longitude;
+        payload.precision = pos.coords.accuracy;
+      } catch(err) {}
+    }
+
+    msgStatus("Registrando evento...", "ok");
+    fetch(SCRIPT_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) })
+      .then(() => {
+        msgStatus("Evento guardado correctamente", "ok");
+        document.getElementById("evtForm").reset();
+        setTimeout(fetchDatos, 1200);
+      });
+  };
+
+  function fetchDatos() {
+    fetch(SCRIPT_URL + "?action=obtenerDatos")
+      .then(res => res.json())
+      .then(data => {
+        productosGlobal = data.productos || [];
+        eventosGlobal = data.eventos || [];
+        renderTablas();
+        renderRutaMapa(document.getElementById("mapFilter").value);
+      });
+  }
+
+  function renderTablas() {
+    const tbP = document.querySelector("#tblProd tbody");
+    tbP.innerHTML = productosGlobal.map(p => `
+      <tr>
+        <td><b>${p.idProducto}</b></td><td>${p.nombreProducto}</td><td>${p.categoria}</td>
+        <td>${p.lote}</td><td><b>${p.stockActual}</b></td><td>${p.codigoBarras}</td>
+        <td>${p.codigoQR}</td><td>${p.codigoRFID}</td>
+      </tr>
+    `).join("");
+
+    const tbE = document.querySelector("#tblEvt tbody");
+    tbE.innerHTML = eventosGlobal.map(e => `
+      <tr>
+        <td>${e.fecha ? new Date(e.fecha).toLocaleString() : ''}</td>
+        <td><b>${e.idProducto}</b></td><td>${e.evento}</td><td>${e.cantidadAfectada}</td>
+        <td>${e.ubicacion}</td><td>${e.actor}</td><td>${e.latitud}</td><td>${e.longitud}</td>
+      </tr>
+    `).join("");
+
+    const sel = document.getElementById("mapFilter");
+    sel.innerHTML = '<option value="">-- Ver Todos los Eventos --</option>' +
+      productosGlobal.map(p => `<option value="${p.idProducto}">${p.idProducto} - ${p.nombreProducto}</option>`).join("");
+  }
+
+  function renderRutaMapa(idFiltrado) {
+    capasMap.forEach(l => map.removeLayer(l));
+    capasMap = [];
+
+    let evts = eventosGlobal.filter(e => e.latitud && e.longitud);
+    if (idFiltrado) evts = evts.filter(e => String(e.idProducto) === String(idFiltrado));
+
+    const coords = [];
+    evts.forEach(e => {
+      const lat = parseFloat(e.latitud), lon = parseFloat(e.longitud);
+      if (!isNaN(lat) && !isNaN(lon)) {
+        coords.push([lat, lon]);
+        const m = L.marker([lat, lon]).addTo(map).bindPopup(`<b>${e.idProducto}</b><br>${e.evento}<br>${e.ubicacion}`);
+        capasMap.push(m);
+      }
+    });
+
+    if (coords.length > 1) {
+      const line = L.polyline(coords, { color: '#2563eb', weight: 4 }).addTo(map);
+      capasMap.push(line);
+      map.fitBounds(line.getBounds());
+    } else if (coords.length === 1) {
+      map.setView(coords[0], 14);
+    }
+  }
+</script>
+
+</body>
+</html>
